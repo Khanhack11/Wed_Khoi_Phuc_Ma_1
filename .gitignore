@@ -1,0 +1,22 @@
+# Python & Virtual Environment
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Dữ liệu cục bộ & khóa bí mật (TUYỆT ĐỐI KHÔNG ĐẨY LÊN GIT)
+data/
+*.db
+*.db-shm
+*.db-wal
+.server_pepper
+.env
+
+# Tài liệu ôn tập cá nhân (không nộp / không đẩy lên Git)
+Bo_Cau_Hoi_Van_Dap_*.docx
+
+# Tệp tạm hệ điều hành & Office
+~$*.docx
+.DS_Store
+Thumbs.db

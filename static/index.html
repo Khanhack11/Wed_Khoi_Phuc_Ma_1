@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Quản lý Mã Khôi phục Một lần — Mật mã học</title>
+  <link rel="stylesheet" href="/static/style.css?v=4" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo">🔐</div>
+      <div>
+        <h1>Hệ thống Mã Khôi phục Một lần</h1>
+        <p class="subtitle">Môn Mật mã học (CLO7 &amp; CLO9) • CSPRNG 80-bit + HMAC-SHA256 + Argon2id</p>
+      </div>
+    </div>
+    <div id="user-bar" class="user-bar hidden">
+      <span id="current-user-label" class="user-pill"></span>
+      <button id="btn-logout" class="btn btn-outline">Đăng xuất</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- KHU VỰC CHƯA ĐĂNG NHẬP -->
+    <section id="auth-section" class="card auth-card">
+      <div class="tabs">
+        <button class="tab active" data-tab="login">Đăng nhập</button>
+        <button class="tab" data-tab="register">Đăng ký tài khoản</button>
+        <button class="tab" data-tab="recover">Khôi phục tài khoản</button>
+      </div>
+
+      <!-- Form Đăng nhập -->
+      <form id="form-login" class="tab-panel active">
+        <h2>Đăng nhập hệ thống</h2>
+        <label>Tên đăng nhập hoặc Email
+          <input type="text" id="login-identifier" placeholder="vd: khanhdaica" required />
+        </label>
+        <label>Mật khẩu
+          <input type="password" id="login-password" placeholder="Nhập mật khẩu" required />
+        </label>
+        <button type="submit" class="btn btn-primary full">Đăng nhập</button>
+      </form>
+
+      <!-- Form Đăng ký -->
+      <form id="form-register" class="tab-panel">
+        <h2>Tạo tài khoản mới</h2>
+        <label>Tên đăng nhập (3–32 ký tự)
+          <input type="text" id="reg-username" placeholder="vd: khanhdaica" required minlength="3" />
+        </label>
+        <label>Email
+          <input type="email" id="reg-email" placeholder="vd: khanh@example.com" required />
+        </label>
+        <label>Mật khẩu (tối thiểu 8 ký tự, băm bằng Argon2id)
+          <input type="password" id="reg-password" placeholder="Tối thiểu 8 ký tự" required minlength="8" />
+        </label>
+        <button type="submit" class="btn btn-primary full">Đăng ký &amp; Vào hệ thống</button>
+      </form>
+
+      <!-- Form Khôi phục bằng mã một lần -->
+      <div id="panel-recover" class="tab-panel">
+        <form id="form-recover-verify">
+          <h2>Khôi phục quyền truy cập bằng mã một lần</h2>
+          <p class="hint">
+            Nhập tên đăng nhập/email và một mã khôi phục còn hiệu lực. Mã sẽ bị <strong>vô hiệu hóa vĩnh viễn</strong> ngay sau khi dùng.
+            Nhập sai quá <strong>5 lần</strong> sẽ bị khóa tạm thời (Rate Limiting).
+          </p>
+          <label>Tên đăng nhập hoặc Email cần khôi phục
+            <input type="text" id="rec-identifier" placeholder="vd: khanhdaica" required />
+          </label>
+          <label>Mã khôi phục một lần
+            <input type="text" id="rec-code" placeholder="XXXX-XXXX-XXXX-XXXX" required autocomplete="off" />
+          </label>
+          <button type="submit" class="btn btn-warning full">Xác minh mã khôi phục</button>
+        </form>
+
+        <form id="form-recover-reset" class="hidden" style="margin-top: 1.2rem;">
+          <div class="alert alert-success">
+            Xác minh mã thành công! Mã vừa dùng đã bị hủy. Hãy đặt mật khẩu mới để lấy lại tài khoản.
+          </div>
+          <label>Mật khẩu mới (tối thiểu 8 ký tự)
+            <input type="password" id="rec-new-password" placeholder="Nhập mật khẩu mới" required minlength="8" />
+          </label>
+          <button type="submit" class="btn btn-primary full">Đặt lại mật khẩu &amp; Đăng nhập</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- KHU VỰC QUẢN LÝ MÃ KHÔI PHỤC (SAU ĐĂNG NHẬP) -->
+    <section id="dashboard-section" class="hidden">
+      <div class="grid-stats">
+        <div class="stat-card stat-active">
+          <span class="stat-label">Mã khả dụng (Active)</span>
+          <strong id="stat-active">0</strong>
+        </div>
+        <div class="stat-card stat-used">
+          <span class="stat-label">Đã sử dụng (Used)</span>
+          <strong id="stat-used">0</strong>
+        </div>
+        <div class="stat-card stat-revoked">
+          <span class="stat-label">Đã thu hồi (Revoked)</span>
+          <strong id="stat-revoked">0</strong>
+        </div>
+        <div class="stat-card stat-entropy">
+          <span class="stat-label">Độ ngẫu nhiên (CSPRNG)</span>
+          <strong id="stat-entropy">80 bit</strong>
+        </div>
+      </div>
+
+      <!-- Bảng điều khiển sinh / tái tạo / thu hồi -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Quản lý bộ mã khôi phục một lần</h2>
+            <p class="hint">CSPRNG: <code>secrets</code> • Lưu trữ: <code>HMAC-SHA256(pepper, salt:code)</code> • Không lưu bản rõ trong CSDL.</p>
+          </div>
+          <div class="actions">
+            <button id="btn-generate" class="btn btn-primary">Khởi tạo bộ mã (8 mã)</button>
+            <button id="btn-open-regen" class="btn btn-warning">Thu hồi &amp; Tái tạo bộ mã</button>
+            <button id="btn-open-revoke" class="btn btn-danger">Thu hồi toàn bộ mã</button>
+          </div>
+        </div>
+
+        <!-- Hộp hiển thị mã gốc DUY NHẤT 1 LẦN -->
+        <div id="onetime-box" class="onetime-box hidden">
+          <div class="onetime-header">
+            <h3>⚠️ BỘ MÃ KHÔI PHỤC GỐC — CHỈ HIỂN THỊ MỘT LẦN DUY NHẤT</h3>
+            <div class="actions">
+              <button id="btn-copy-codes" class="btn btn-outline-light">Sao chép tất cả</button>
+              <button id="btn-download-codes" class="btn btn-outline-light">Tải file .txt</button>
+              <button id="btn-dismiss-codes" class="btn btn-danger">Tôi đã lưu — Đóng lại</button>
+            </div>
+          </div>
+          <p class="onetime-warn">
+            Sau khi đóng hộp thoại này hoặc tải lại trang, hệ thống <strong>không bao giờ</strong> hiển thị lại các mã gốc này vì CSDL chỉ lưu giá trị băm một chiều.
+          </p>
+          <div id="onetime-codes-grid" class="codes-grid"></div>
+        </div>
+
+        <!-- Bảng trạng thái mã trong CSDL (chứng minh chỉ lưu hash) -->
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Mã lô (Batch)</th>
+                <th>Salt (128-bit)</th>
+                <th>Giá trị băm lưu trong DB (HMAC-SHA256)</th>
+                <th>Trạng thái</th>
+                <th>Hết hạn</th>
+                <th>Thời điểm dùng / thu hồi</th>
+              </tr>
+            </thead>
+            <tbody id="codes-tbody">
+              <tr><td colspan="7" class="empty">Chưa có bộ mã khôi phục nào. Hãy bấm "Khởi tạo bộ mã".</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Nhật ký bảo mật (Audit Log) -->
+      <div class="card">
+        <div class="card-header">
+          <div>
+            <h2>Nhật ký bảo mật (Security Audit Log)</h2>
+            <p class="hint">Ghi nhận mọi thao tác tạo, xác minh, thử sai, khóa tạm thời và thu hồi (không ghi bản rõ mã).</p>
+          </div>
+          <button id="btn-refresh" class="btn btn-outline">Làm mới</button>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Thời gian (UTC)</th>
+                <th>Sự kiện</th>
+                <th>IP</th>
+                <th>Chi tiết</th>
+              </tr>
+            </thead>
+            <tbody id="logs-tbody">
+              <tr><td colspan="4" class="empty">Chưa có nhật ký.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal Xác thực lại mật khẩu (Re-authentication) cho Thu hồi / Tái tạo -->
+  <div id="reauth-modal" class="modal hidden">
+    <div class="modal-content">
+      <h3 id="reauth-title">Xác thực lại mật khẩu</h3>
+      <p id="reauth-desc" class="hint"></p>
+      <form id="form-reauth">
+        <label>Nhập lại mật khẩu hiện tại của tài khoản
+          <input type="password" id="reauth-password" placeholder="Mật khẩu hiện tại" required />
+        </label>
+        <div class="modal-actions">
+          <button type="button" id="btn-cancel-reauth" class="btn btn-outline">Hủy</button>
+          <button type="submit" id="btn-confirm-reauth" class="btn btn-warning">Xác nhận</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
